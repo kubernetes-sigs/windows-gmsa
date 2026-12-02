@@ -27,6 +27,19 @@ credential:
 
 containerPort: "443"
 
+webhook:
+  # Extra namespaceSelector terms for the mutating and validating webhooks. They are added
+  # to the built-in terms, which always skip the release namespace and namespaces labelled
+  # windows.k8s.io/disabled=true. A namespace must match all terms. Use it to limit the
+  # webhooks (failurePolicy: Fail) to the namespaces that run GMSA workloads.
+  namespaceSelector: {}
+    # matchLabels:
+    #   gmsa.windows.k8s.io/enabled: "true"
+    # matchExpressions:
+    #   - key: app.kubernetes.io/name
+    #     operator: In
+    #     values: ["my-windows-app"]
+
 image:
   repository: registry.k8s.io/gmsa-webhook/k8s-gmsa-webhook
   tag: v0.14.1

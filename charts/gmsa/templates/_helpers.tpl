@@ -45,3 +45,27 @@ apiVersion: cert-manager.io/v1
 INSERT_CERTIFICATE_FROM_SECRET
 {{- end -}}
 {{- end }}
+
+{{/*
+namespaceSelector shared by the mutating and validating webhooks.
+The built-in terms always skip the release namespace and namespaces labelled
+windows.k8s.io/disabled=true. Terms from .Values.webhook.namespaceSelector are added
+to them (all terms must match), so the webhooks can be limited to selected namespaces.
+*/}}
+{{- define "gmsa.webhookNamespaceSelector" -}}
+{{- $selector := (.Values.webhook | default dict).namespaceSelector | default dict -}}
+{{- with $selector.matchLabels }}
+matchLabels:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+matchExpressions:
+  - key: kubernetes.io/metadata.name
+    operator: NotIn
+    values: [{{ .Release.Namespace }}]
+  - key: windows.k8s.io/disabled
+    operator: NotIn
+    values: ["true"]
+{{- with $selector.matchExpressions }}
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- end }}

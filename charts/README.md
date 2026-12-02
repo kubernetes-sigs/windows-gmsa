@@ -53,6 +53,21 @@ The following table lists the configurable parameters of the latest GMSA chart a
 | `tolerations`                                      | tolerations                                                           | []                                              |
 | `setPodOs`                                         | Enables setting of `OS` field on Pod for supported K8s versions       | `true`                                          |
 | `viewerRole`                                       | Enable aggregation of `gmsacredentialspecs` to the built-in view role | `false`                                         |
+| `webhook.namespaceSelector`                        | Extra `matchLabels`/`matchExpressions` added to the webhooks' namespaceSelector (the release namespace and `windows.k8s.io/disabled=true` are always skipped) | `{}`                                            |
+
+### limit the webhooks to selected namespaces
+
+Both webhooks use `failurePolicy: Fail`, so while the webhook is unavailable, Pod creation fails in every namespace they match.
+Add terms to `webhook.namespaceSelector` to match only the namespaces that run GMSA workloads:
+
+```yaml
+webhook:
+  namespaceSelector:
+    matchLabels:
+      gmsa.windows.k8s.io/enabled: "true"
+```
+
+The terms are added to the built-in ones, so the release namespace and namespaces labelled `windows.k8s.io/disabled=true` stay excluded.
 
 ## troubleshooting
 
