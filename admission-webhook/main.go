@@ -15,12 +15,18 @@ func main() {
 	initLogrus()
 
 	enableCertReload := flag.Bool("cert-reload", false, "enable certificate reload")
+	// Enable mTLS only when an explicit API-server client CA bundle is supplied.
+	clientCACertPath := flag.String("client-ca-file", "", "PEM client CA bundle; requires verified client certificates when set")
 	v := flag.Bool("version", false, "show version")
 	flag.Parse()
 
 	if *v {
 		fmt.Printf("windows-gmsa-webhook v%s\n", getVersion())
 		os.Exit(0)
+	}
+
+	if *clientCACertPath == "" {
+		logrus.Warn("Webhook client certificate authentication is disabled; configure --client-ca-file to require verified clients")
 	}
 
 	kubeClient, err := createKubeClient()
@@ -32,6 +38,7 @@ func main() {
 
 	options := []WebhookOption{WithCertReload(*enableCertReload)}
 	options = append(options, WithRandomHostname(randomHostname))
+	options = append(options, WithClientCACertPath(*clientCACertPath))
 
 	webhook := newWebhookWithOptions(kubeClient, options...)
 

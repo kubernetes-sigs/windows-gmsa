@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -55,6 +54,8 @@ type podAdmissionError struct {
 type WebhookConfig struct {
 	EnableCertReload     bool
 	EnableRandomHostName bool
+	// Trust only clients verified against the configured client CA bundle.
+	ClientCACertPath string
 }
 
 type WebhookOption func(*WebhookConfig)
@@ -68,6 +69,13 @@ func WithCertReload(enabled bool) WebhookOption {
 func WithRandomHostname(enabled bool) WebhookOption {
 	return func(cfg *WebhookConfig) {
 		cfg.EnableRandomHostName = enabled
+	}
+}
+
+// WithClientCACertPath configures client authentication independently of the webhook server certificate.
+func WithClientCACertPath(path string) WebhookOption {
+	return func(cfg *WebhookConfig) {
+		cfg.ClientCACertPath = path
 	}
 }
 
@@ -95,9 +103,29 @@ func (webhook *webhook) start(port int, tlsConfig *tlsConfig, listeningChan chan
 		return fmt.Errorf("webhook already started")
 	}
 
+	if tlsConfig == nil && webhook.config.ClientCACertPath != "" {
+		return fmt.Errorf("client certificate authentication requires TLS")
+	}
+	serverTLSConfig, err := clientAuthTLSConfig(webhook.config.ClientCACertPath)
+	if err != nil {
+		return err
+	}
+	if tlsConfig != nil && webhook.config.EnableCertReload {
+		logrus.Infof("Webhook certificate reload enabled")
+		certReloader := NewCertReloader(tlsConfig.crtPath, tlsConfig.keyPath)
+		if _, err := certReloader.LoadCertificate(); err != nil {
+			return err
+		}
+		serverTLSConfig.GetCertificate = certReloader.GetCertificateFunc()
+		watchContext, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		go watchCertFiles(watchContext, certReloader)
+	}
+
 	webhook.server = &http.Server{
-		Addr:    ":" + strconv.Itoa(port),
-		Handler: webhook,
+		Addr:      ":" + strconv.Itoa(port),
+		Handler:   webhook,
+		TLSConfig: serverTLSConfig,
 	}
 
 	logrus.Infof("starting webhook server at port %v", port)
@@ -116,19 +144,6 @@ func (webhook *webhook) start(port int, tlsConfig *tlsConfig, listeningChan chan
 		err = webhook.server.Serve(keepAliveListener)
 	} else {
 		if webhook.config.EnableCertReload {
-			logrus.Infof("Webhook certificate reload enabled")
-			certReloader := NewCertReloader(tlsConfig.crtPath, tlsConfig.keyPath)
-			_, err = certReloader.LoadCertificate()
-			if err != nil {
-				return err
-			}
-
-			go watchCertFiles(context.Background(), certReloader)
-
-			webhook.server.TLSConfig = &tls.Config{
-				GetCertificate: certReloader.GetCertificateFunc(),
-			}
-
 			err = webhook.server.ServeTLS(keepAliveListener, "", "")
 		} else {
 			err = webhook.server.ServeTLS(keepAliveListener, tlsConfig.crtPath, tlsConfig.keyPath)
