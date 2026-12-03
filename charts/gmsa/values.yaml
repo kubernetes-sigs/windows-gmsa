@@ -10,6 +10,8 @@ certificates:
   certReload:
     # Enable cert reload when the certs change
     enabled: false
+  # Enable mTLS with an existing Secret containing the dedicated API-server client CA as ca.crt.
+  clientCASecretName: ""
 
 credential:
   enabled: false
