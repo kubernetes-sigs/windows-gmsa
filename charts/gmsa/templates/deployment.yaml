@@ -36,16 +36,27 @@ spec:
           image: '{{ template "system_default_registry" . }}{{ .Values.image.repository }}:{{ .Values.image.tag }}'
           imagePullPolicy: {{ .Values.image.imagePullPolicy }}
           readinessProbe:
+            {{- if .Values.certificates.clientCASecretName }}
+            # Kubelet HTTPS probes do not present the API-server client certificate.
+            tcpSocket:
+              port: {{ .Values.containerPort }}
+            {{- else }}
             httpGet:
               scheme: HTTPS
               path: /health
               port: {{ .Values.containerPort }}
+            {{- end }}
           ports:
             - containerPort: {{ .Values.containerPort }}
           volumeMounts:
             - name: tls
               mountPath: "/tls"
               readOnly: true
+            {{- if .Values.certificates.clientCASecretName }}
+            - name: client-ca
+              mountPath: "/client-ca"
+              readOnly: true
+            {{- end }}
           env:
             - name: TLS_KEY
               value: /tls/key
@@ -64,6 +75,9 @@ spec:
           {{- end }}
           args:
             - --cert-reload={{ .Values.certificates.certReload.enabled }}
+            {{- if .Values.certificates.clientCASecretName }}
+            - --client-ca-file=/client-ca/ca.crt
+            {{- end }}
       volumes:
         - name: tls
           secret:
@@ -73,6 +87,14 @@ spec:
                 path: key
               - key: tls.crt
                 path: crt
+        {{- if .Values.certificates.clientCASecretName }}
+        - name: client-ca
+          secret:
+            secretName: {{ .Values.certificates.clientCASecretName | quote }}
+            items:
+              - key: ca.crt
+                path: ca.crt
+        {{- end }}
       {{- if and (.Values.setPodOs) (ge .Capabilities.KubeVersion.Minor "24")}}
       os:
         name: linux
